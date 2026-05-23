@@ -1,0 +1,22 @@
+# Secrets - NEVER commit these
+.env
+config/credentials.json
+
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.Python
+
+# Outputs & personal data (local only)
+output/
+data/resume.pdf
+data/resume_profile.json
+data/companies.json
+data/matched_companies.json
+data/emails.json
+data/emails_evaluated.json
+
+# macOS
+.DS_Store
