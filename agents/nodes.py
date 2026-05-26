@@ -42,31 +42,93 @@ def get_llm(max_tokens: int = 1000) -> ChatGroq:
 
 def call_structured(llm, system: str, user: str, schema: type) -> Any:
     """
-    Instead of forcing tool_use (which Groq struggles with),
-    ask for JSON directly and parse it into the Pydantic model.
+    Ask for JSON directly and parse it into the Pydantic model.
+    Injects the exact JSON schema so the LLM uses correct field names.
+    Includes a field-alias normaliser to recover from common LLM naming drift.
     """
-    json_system = system + "\n\nRESPOND ONLY WITH VALID JSON. No markdown, no backticks, no explanation. Raw JSON only."
+    # Build an explicit schema hint from the Pydantic model
+    schema_props = schema.model_json_schema().get("properties", {})
+    field_lines = []
+    for field_name, info in schema_props.items():
+        desc = info.get("description", "")
+        ftype = info.get("type", "value")
+        field_lines.append(f'  "{field_name}": <{ftype}>  // {desc}')
+    schema_hint = "{\n" + "\n".join(field_lines) + "\n}"
+
+    json_system = (
+        system
+        + f"\n\nRESPOND ONLY WITH VALID JSON matching EXACTLY this structure "
+          f"(use these exact field names, no extras):\n{schema_hint}\n"
+          "No markdown, no backticks, no explanation. Raw JSON only."
+    )
     messages = [SystemMessage(content=json_system), HumanMessage(content=user)]
-    
+
     response = llm.invoke(messages)
     raw = response.content.strip()
-    
-    # Strip markdown fences if model adds them anyway
-    if raw.startswith("```"):
-        raw = raw.split("```")[1]
-        if raw.startswith("json"):
-            raw = raw[4:]
-        raw = raw.strip()
-    if raw.endswith("```"):
-        raw = raw[:-3].strip()
-    
+
+    # Robust JSON extraction: look for ```json ... ``` or just the outermost {...}
+    import re
+    match = re.search(r"```(?:json)?\s*(.*?)\s*```", raw, re.DOTALL)
+    if match:
+        json_str = match.group(1).strip()
+    else:
+        # Fallback: find the first { and the last }
+        match = re.search(r"\{.*\}", raw, re.DOTALL)
+        if match:
+            json_str = match.group(0).strip()
+        else:
+            json_str = raw
+
     try:
-        data = json.loads(raw)
-        return schema(**data)       # validates with Pydantic
+        data = json.loads(json_str, strict=False)
     except json.JSONDecodeError as e:
-        raise ValueError(f"Model returned invalid JSON: {e}\nRaw: {raw[:200]}")
+        raise ValueError(f"Model returned invalid JSON: {e}\nRaw: {raw[:300]}")
+
+    # ── Field-alias normaliser ──────────────────────────────────────────────
+    # The LLM sometimes uses synonyms for field names. Map them to the real names.
+    ALIASES: dict[str, list[str]] = {
+        # MatchResult
+        "tech_stack":        ["technologies", "technology_stack", "tech_used",
+                               "languages", "programming_languages", "tools",
+                               "frameworks", "stack"],
+        "fit_justification": ["justification", "reasoning", "explanation",
+                               "fit_reason", "rationale", "assessment"],
+        "suggested_angle":   ["angle", "email_angle", "outreach_angle",
+                               "suggested_email_angle", "approach"],
+        "matched_skills":    ["matching_skills", "skills_matched",
+                               "aligned_skills", "relevant_skills"],
+        # EvalResult
+        "hallucination_detected": ["hallucination", "has_hallucination"],
+        "hallucinated_claims":    ["hallucinations", "false_claims", "fabrications"],
+        "is_generic":             ["generic", "is_template", "uses_generic_language"],
+        "generic_phrases_found":  ["generic_phrases", "banned_phrases", "flagged_phrases"],
+        "quality_score":          ["score", "rating", "quality"],
+        # EmailDraft
+        "key_hook":               ["hook", "unique_hook", "differentiator", "hook_sentence"],
+    }
+
+    expected_keys = set(schema_props.keys())
+    for canonical, aliases in ALIASES.items():
+        if canonical not in data and canonical in expected_keys:
+            for alias in aliases:
+                if alias in data:
+                    data[canonical] = data.pop(alias)
+                    break
+
+    # If tech_stack ended up as a dict of lists, flatten it
+    if "tech_stack" in data and isinstance(data["tech_stack"], dict):
+        flat = []
+        for v in data["tech_stack"].values():
+            if isinstance(v, list):
+                flat.extend(str(x) for x in v)
+            else:
+                flat.append(str(v))
+        data["tech_stack"] = flat
+
+    try:
+        return schema(**data)
     except Exception as e:
-        raise ValueError(f"Pydantic validation failed: {e}")
+        raise ValueError(f"Pydantic validation failed: {e}\nData keys: {list(data.keys())}")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -93,6 +155,15 @@ def scrape_node(state: AgentState) -> dict:
             tag.decompose()
         raw = soup.get_text(separator="\n", strip=True)
         raw = re.sub(r"\n{3,}", "\n\n", raw).strip()
+        
+        # If site is a JS-heavy SPA, text might be empty. Try meta description fallback.
+        if len(raw) < 50:
+            meta = soup.find("meta", attrs={"name": "description"}) or soup.find("meta", attrs={"property": "og:description"})
+            if meta and meta.get("content"):
+                raw = meta.get("content").strip()
+            else:
+                raise ValueError("JavaScript required or blocked by Cloudflare (extracted 0 chars)")
+                
         raw = raw[:5000]
         print(f"[SCRAPER] ✅ Extracted {len(raw)} chars")
         return {"raw_markdown": raw, "status": "running"}
@@ -182,7 +253,34 @@ Rules (non-negotiable):
 - NEVER use: "I am passionate about", "I came across", "I believe I would be a great fit",
   "I am a quick learner", "team player", "motivated", "excited to", "I would love to"
 - Sign off with candidate name only
-- The key_hook must be verifiable from the company's website text"""
+- The key_hook must be verifiable from the company's website text
+
+{style_memory}"""
+
+def _get_style_examples(limit: int = 3) -> str:
+    """Fetch the most recently human-edited emails to use as Few-Shot examples."""
+    db_path = "output/outreach_log.db"
+    if not os.path.exists(db_path):
+        return ""
+    try:
+        conn = sqlite3.connect(db_path)
+        rows = conn.execute(
+            "SELECT email_body FROM outreach_log WHERE human_action = 'edit' ORDER BY id DESC LIMIT ?", 
+            (limit,)
+        ).fetchall()
+        conn.close()
+        
+        if not rows:
+            return ""
+            
+        examples = "\n\n".join([f"Example {i+1}:\n{r[0]}" for i, r in enumerate(rows)])
+        return f"""STYLE MEMORY (LEARN FROM THESE EXAMPLES):
+The user has previously manually edited emails to match their preferred tone. 
+Study the examples below and mimic their conciseness, tone, and exact structure for the new email:
+{examples}"""
+    except Exception as e:
+        print(f"[GENERATOR] ℹ️  Could not load style memory: {e}")
+        return ""
 
 def generate_node(state: AgentState) -> dict:
     loop = state.get("loop_count", 0)
@@ -196,6 +294,9 @@ Critique to fix in this rewrite:
 {state['eval_feedback']}
 
 Fix ALL flagged issues. Do not repeat the same mistakes."""
+
+    style_memory = _get_style_examples()
+    system_prompt = GENERATOR_SYSTEM.replace("{style_memory}", style_memory)
 
     llm = get_llm(max_tokens=700)
     user_prompt = f"""Write a cold internship email using this context.
@@ -216,7 +317,7 @@ Company:
 Generate the email now. Be specific. Be human."""
 
     try:
-        result: EmailDraft = call_structured(llm, GENERATOR_SYSTEM, user_prompt, EmailDraft)
+        result: EmailDraft = call_structured(llm, system_prompt, user_prompt, EmailDraft)
         print(f"[GENERATOR] Subject: \"{result.subject}\"")
         print(f"[GENERATOR] Hook   : {result.key_hook}")
         return {
@@ -285,28 +386,55 @@ Run the full evaluation now."""
 
     try:
         result: EvalResult = call_structured(llm, EVAL_SYSTEM, user_prompt, EvalResult)
+
+        # Combine rule-based and model-detected generic phrases for logging
         all_generic = list(set(generic_found + result.generic_phrases_found))
-        passed = (
-            not result.hallucination_detected
-            and not bool(all_generic)
-            and not weak_ending
-            and result.quality_score >= 75
-        )
+
+        # Hard override: hallucinations are always a hard fail regardless of model's passed field
+        hallucination_fail = result.hallucination_detected and bool(result.hallucinated_claims)
+
+        # Generic phrases: only fail if BOTH local rules AND the model agree it's generic.
+        # This prevents spurious local phrase matches from killing a high-quality email.
+        generic_fail = bool(generic_found) and result.is_generic
+
+        # Weak ending is a hard rule (local only)
+        weak_ending_fail = weak_ending
+
+        # Quality gate: model must score >= 75 AND its own passed=True
+        quality_ok = result.quality_score >= 75 and result.passed
+
+        passed = quality_ok and not hallucination_fail and not generic_fail and not weak_ending_fail
+
         status_str = "✅ PASSED" if passed else "❌ FAILED"
         print(f"[EVALUATOR] {status_str} (quality: {result.quality_score}/100)")
-        if result.hallucinated_claims:
+        if hallucination_fail:
             print(f"[EVALUATOR] Hallucinations: {result.hallucinated_claims}")
         if all_generic:
-            print(f"[EVALUATOR] Generic phrases: {all_generic}")
+            print(f"[EVALUATOR] Generic phrases detected: {all_generic} | model flagged: {result.is_generic}")
+
+        # Build detailed feedback if it failed
+        feedback = "PASSED"
+        if not passed:
+            reasons = []
+            if not result.passed: reasons.append(f"Model critique: {result.critique}")
+            if hallucination_fail: reasons.append(f"Hallucinations: {result.hallucinated_claims}")
+            if generic_fail: reasons.append(f"Generic phrases used: {generic_found}")
+            if weak_ending_fail: reasons.append("Weak ending detected. End with a single, direct, confident ask (e.g. 'Are you available for a 15-min call next Tuesday?'). Avoid 'I would like to' or 'I'd like to discuss'.")
+            
+            # If for some reason reasons is empty (e.g. quality score < 75)
+            if not reasons and not quality_ok:
+                reasons.append(f"Quality score too low ({result.quality_score}/100)")
+            
+            feedback = "\n- ".join(["Fix these issues:"] + reasons)
 
         new_loop = loop + (0 if passed else 1)
         return {
             "eval_passed":         passed,
-            "eval_feedback":       "PASSED" if passed else result.critique,
+            "eval_feedback":       feedback,
             "eval_quality_score":  result.quality_score,
             "hallucinated_claims": result.hallucinated_claims,
             "loop_count":          new_loop,
-            "warning_flag":        new_loop >= state.get("max_loops", 3),
+            "warning_flag":        (new_loop >= state.get("max_loops", 3)) and not passed,
         }
     except Exception as e:
         print(f"[EVALUATOR] ⚠️  Error: {e}")
@@ -453,32 +581,64 @@ def _try_sync_to_sheets(state: AgentState):
     """
     Syncs the record to Google Sheets if credentials are configured.
     Silently skips if not configured — SQLite always works regardless.
+
+    Credential resolution order (first match wins):
+      1. GOOGLE_CREDENTIALS_JSON env var — raw JSON string (ideal for Railway)
+      2. GOOGLE_CREDENTIALS_PATH env var — path to credentials file
+      3. config/settings.json file — legacy local config
     """
-    settings_path = "config/settings.json"
-    if not os.path.exists(settings_path):
-        return
+    import gspread
+    from google.oauth2.service_account import Credentials
+
+    scopes = [
+        "https://spreadsheets.google.com/feeds",
+        "https://www.googleapis.com/auth/drive",
+    ]
+
+    # ── Resolve sheet ID ──────────────────────────────────────────────────────
+    sheet_id = os.environ.get("GOOGLE_SHEET_ID", "")
+
+    # ── Resolve credentials ───────────────────────────────────────────────────
+    creds = None
+
+    # Strategy 1: raw JSON in env var (Railway / any CI)
+    creds_json_str = os.environ.get("GOOGLE_CREDENTIALS_JSON", "")
+    if creds_json_str:
+        try:
+            info = json.loads(creds_json_str)
+            creds = Credentials.from_service_account_info(info, scopes=scopes)
+        except Exception:
+            pass
+
+    # Strategy 2: path in env var
+    if creds is None:
+        creds_path = os.environ.get("GOOGLE_CREDENTIALS_PATH", "")
+        if creds_path and os.path.exists(creds_path):
+            creds = Credentials.from_service_account_file(creds_path, scopes=scopes)
+
+    # Strategy 3: legacy config/settings.json
+    if creds is None or not sheet_id:
+        settings_path = "config/settings.json"
+        if os.path.exists(settings_path):
+            try:
+                with open(settings_path) as f:
+                    settings = json.load(f)
+                if not sheet_id:
+                    sheet_id = settings.get("google_sheet_id", "")
+                if creds is None:
+                    fallback_path = settings.get("credentials_path", "")
+                    if fallback_path and os.path.exists(fallback_path):
+                        creds = Credentials.from_service_account_file(fallback_path, scopes=scopes)
+            except Exception:
+                pass
+
+    # ── Bail out if still unconfigured ────────────────────────────────────────
+    if not sheet_id or "YOUR_SHEET_ID" in sheet_id or creds is None:
+        return  # not configured, skip silently
 
     try:
-        import json as _json
-        with open(settings_path) as f:
-            settings = _json.load(f)
-
-        sheet_id   = settings.get("google_sheet_id", "")
-        creds_path = settings.get("credentials_path", "")
-
-        if "YOUR_SHEET_ID" in sheet_id or not os.path.exists(creds_path):
-            return  # not configured yet, skip silently
-
-        import gspread
-        from google.oauth2.service_account import Credentials
-
-        scopes = [
-            "https://spreadsheets.google.com/feeds",
-            "https://www.googleapis.com/auth/drive"
-        ]
-        creds     = Credentials.from_service_account_file(creds_path, scopes=scopes)
-        client    = gspread.authorize(creds)
-        sheet     = client.open_by_key(sheet_id)
+        client = gspread.authorize(creds)
+        sheet  = client.open_by_key(sheet_id)
 
         try:
             ws = sheet.worksheet("Outreach Tracker")
@@ -486,10 +646,11 @@ def _try_sync_to_sheets(state: AgentState):
             ws = sheet.add_worksheet("Outreach Tracker", rows=500, cols=15)
             ws.append_row([
                 "Timestamp", "Company", "Contact Email", "Match Score",
-                "Quality Score", "Subject", "Status", "Human Action",
-                "Loop Count", "Warning", "Key Hook", "Hallucinations"
+                "Email Evaluation Score", "Subject", "Status", "Human Action",
+                "Loop Count", "Needs Human Review", "Key Hook", "Hallucinations", "Email Body"
             ])
 
+        needs_review = "Yes" if state.get("warning_flag", False) else "No"
         ws.append_row([
             datetime.utcnow().isoformat(),
             state.get("company_name", ""),
@@ -500,9 +661,10 @@ def _try_sync_to_sheets(state: AgentState):
             state.get("status", ""),
             state.get("human_action", ""),
             state.get("loop_count", 0),
-            str(state.get("warning_flag", False)),
+            needs_review,
             state.get("email_key_hook", ""),
             json.dumps(state.get("hallucinated_claims", [])),
+            state.get("email_body", "")
         ])
         print("[PERSIST] ✅ Also synced to Google Sheets")
 

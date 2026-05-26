@@ -1,0 +1,6 @@
+{
+  "_comment": "Copy this to config/settings.json and fill in your values.",
+  "_comment2": "For Railway deployment, use env vars instead (GOOGLE_SHEET_ID, GOOGLE_CREDENTIALS_JSON).",
+  "google_sheet_id": "YOUR_SHEET_ID_HERE",
+  "credentials_path": "config/credentials.json"
+}

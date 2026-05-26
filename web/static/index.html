@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Outreach Agent</title>
+  <meta name="description" content="Automated AI-powered cold email generator for internship outreach. Scrape, match, generate, evaluate and review emails in one place." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Design tokens ─────────────────────────────────────────────────── */
+    :root {
+      --bg:          #050508;
+      --surface:     rgba(18, 18, 25, 0.65);
+      --surface2:    rgba(30, 30, 45, 0.4);
+      --border:      rgba(255,255,255,0.08);
+      --border-glow: rgba(14, 165, 233, 0.4);
+      --accent:      #0ea5e9;
+      --accent2:     #3b82f6;
+      --accent-purple: #8b5cf6;
+      --green:       #10b981;
+      --red:         #ef4444;
+      --yellow:      #f59e0b;
+      --cyan:        #06b6d4;
+      --text:        #f8fafc;
+      --text-dim:    #94a3b8;
+      --text-muted:  #475569;
+      --radius:      24px;
+      --radius-sm:   12px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Animated background ──────────────────────────────────────────── */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 60% 50% at 50% -10%, rgba(14, 165, 233, 0.15) 0%, transparent 60%),
+        radial-gradient(ellipse 50% 50% at 10% 90%, rgba(59, 130, 246, 0.1) 0%, transparent 60%),
+        radial-gradient(ellipse 40% 40% at 90% 80%, rgba(139, 92, 246, 0.1) 0%, transparent 60%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Layout ───────────────────────────────────────────────────────── */
+    .wrapper {
+      position: relative;
+      z-index: 1;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 0 20px 80px;
+    }
+
+    /* ── Header ───────────────────────────────────────────────────────── */
+    header {
+      padding: 48px 0 32px;
+      text-align: center;
+    }
+
+    .logo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(99,102,241,0.12);
+      border: 1px solid rgba(99,102,241,0.3);
+      border-radius: 100px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--accent);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 20px;
+    }
+
+    .logo-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      animation: pulse-dot 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.8); }
+    }
+
+    h1 {
+      font-size: clamp(32px, 6vw, 48px);
+      font-weight: 700;
+      background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      margin-bottom: 16px;
+    }
+
+    .subtitle {
+      color: var(--text-dim);
+      font-size: 15px;
+      max-width: 480px;
+      margin: 0 auto;
+      line-height: 1.6;
+    }
+
+    /* ── Card ─────────────────────────────────────────────────────────── */
+    .card {
+      background: var(--surface);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.05);
+      overflow: hidden;
+    }
+
+    .card-header {
+      padding: 20px 24px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .card-icon {
+      font-size: 16px;
+    }
+
+    /* ── Run form ─────────────────────────────────────────────────────── */
+    #run-form {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field.full { grid-column: 1 / -1; }
+
+    label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-dim);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    input[type="text"], input[type="url"], input[type="email"] {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 11px 14px;
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      width: 100%;
+    }
+
+    input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(99,102,241,0.15);
+    }
+
+    input::placeholder { color: var(--text-muted); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: none;
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+      padding: 12px 20px;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent) 0%, var(--accent2) 100%);
+      color: #fff;
+      width: 100%;
+      padding: 14px;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      border-radius: var(--radius-sm);
+      box-shadow: 0 4px 20px rgba(14, 165, 233, 0.3), inset 0 1px 0 rgba(255,255,255,0.2);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 28px rgba(14, 165, 233, 0.45), inset 0 1px 0 rgba(255,255,255,0.2);
+    }
+
+    .btn-primary:active:not(:disabled) { transform: translateY(0); }
+
+    .btn-primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-green  { background: rgba(34,197,94,0.15); color: var(--green); border: 1px solid rgba(34,197,94,0.3); }
+    .btn-red    { background: rgba(239,68,68,0.12); color: var(--red);   border: 1px solid rgba(239,68,68,0.3); }
+    .btn-yellow { background: rgba(245,158,11,0.12); color: var(--yellow); border: 1px solid rgba(245,158,11,0.3); }
+
+    .btn-green:hover  { background: rgba(34,197,94,0.25); }
+    .btn-red:hover    { background: rgba(239,68,68,0.22); }
+    .btn-yellow:hover { background: rgba(245,158,11,0.22); }
+
+    /* ── Pipeline steps indicator ─────────────────────────────────────── */
+    .pipeline-steps {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      padding: 16px 24px;
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+    }
+
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .step-dot {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      transition: all 0.3s;
+    }
+
+    .step-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      white-space: nowrap;
+      transition: color 0.3s;
+    }
+
+    .step-line {
+      width: 24px;
+      height: 1px;
+      background: var(--border);
+      flex-shrink: 0;
+      margin: 0 4px;
+      transition: background 0.3s;
+    }
+
+    .step.active .step-dot {
+      border-color: var(--accent);
+      background: rgba(99,102,241,0.2);
+      color: var(--accent);
+      animation: step-pulse 1.5s ease-in-out infinite;
+    }
+
+    .step.active .step-label { color: var(--accent); }
+
+    .step.done .step-dot {
+      border-color: var(--green);
+      background: rgba(34,197,94,0.15);
+      color: var(--green);
+    }
+
+    .step.done .step-label { color: var(--green); }
+    .step.done + .step-line { background: var(--green); opacity: 0.5; }
+
+    @keyframes step-pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(99,102,241,0.4); }
+      50% { box-shadow: 0 0 0 5px rgba(99,102,241,0); }
+    }
+
+    /* ── Log console ──────────────────────────────────────────────────── */
+    #log-panel { display: none; }
+
+    #log-output {
+      background: #06060a;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: #94a3b8;
+      padding: 20px 24px;
+      min-height: 200px;
+      max-height: 320px;
+      overflow-y: auto;
+    }
+
+    .log-line { animation: fadein 0.2s ease; }
+    .log-line.scraper { color: #7dd3fc; }
+    .log-line.matcher { color: #a78bfa; }
+    .log-line.generator { color: #6ee7b7; }
+    .log-line.evaluator { color: #fcd34d; }
+    .log-line.persist  { color: #86efac; }
+    .log-line.web      { color: #94a3b8; }
+    .log-line.error    { color: #fca5a5; }
+
+    @keyframes fadein {
+      from { opacity: 0; transform: translateY(4px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Review panel ─────────────────────────────────────────────────── */
+    #review-panel {
+      display: none;
+      padding: 24px;
+      border-top: 1px solid var(--border);
+      animation: slidein 0.3s ease;
+    }
+
+    @keyframes slidein {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .review-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .review-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .review-badges {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      padding: 4px 10px;
+      border-radius: 100px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .badge-blue   { background: rgba(99,102,241,0.15); color: var(--accent); border: 1px solid rgba(99,102,241,0.3); }
+    .badge-green  { background: rgba(34,197,94,0.12); color: var(--green); border: 1px solid rgba(34,197,94,0.25); }
+    .badge-yellow { background: rgba(245,158,11,0.12); color: var(--yellow); border: 1px solid rgba(245,158,11,0.25); }
+    .badge-red    { background: rgba(239,68,68,0.12); color: var(--red); border: 1px solid rgba(239,68,68,0.25); }
+
+    .email-card {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+
+    .email-subject {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 6px;
+    }
+
+    .email-subject-text {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+
+    .email-body {
+      font-size: 14px;
+      line-height: 1.7;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .key-hook {
+      margin-top: 14px;
+      padding: 10px 12px;
+      background: rgba(99,102,241,0.08);
+      border-left: 3px solid var(--accent);
+      border-radius: 0 6px 6px 0;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .key-hook strong { color: var(--accent); }
+
+    .warning-box {
+      background: rgba(245,158,11,0.08);
+      border: 1px solid rgba(245,158,11,0.25);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      font-size: 13px;
+      color: var(--yellow);
+      margin-bottom: 14px;
+    }
+
+    .action-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .action-row .btn { flex: 1; min-width: 100px; }
+
+    #edit-area {
+      display: none;
+      margin-top: 14px;
+    }
+
+    #edit-body {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      font-family: 'Inter', sans-serif;
+      font-size: 14px;
+      color: var(--text);
+      line-height: 1.6;
+      resize: vertical;
+      min-height: 160px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    #edit-body:focus { border-color: var(--accent); }
+
+    #reject-area {
+      display: none;
+      margin-top: 14px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    #reject-reason {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 14px;
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--text);
+      outline: none;
+      width: 100%;
+    }
+
+    /* ── Result banner ────────────────────────────────────────────────── */
+    #result-banner {
+      display: none;
+      padding: 20px 24px;
+      border-top: 1px solid var(--border);
+      text-align: center;
+      font-weight: 600;
+      font-size: 15px;
+    }
+
+    .result-approved { color: var(--green); background: rgba(34,197,94,0.06); }
+    .result-rejected { color: var(--red);   background: rgba(239,68,68,0.06); }
+    .result-dropped  { color: var(--yellow); background: rgba(245,158,11,0.06); }
+    .result-error    { color: var(--red);   background: rgba(239,68,68,0.06); }
+
+    /* ── History table ────────────────────────────────────────────────── */
+    #history-section {
+      margin-top: 32px;
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    thead th {
+      background: var(--surface2);
+      padding: 12px 16px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+    }
+
+    tbody tr {
+      border-top: 1px solid var(--border);
+      transition: background 0.15s;
+    }
+
+    tbody tr:hover { background: var(--surface2); }
+
+    tbody td {
+      padding: 12px 16px;
+      color: #cbd5e1;
+      vertical-align: middle;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 100px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .pill-approved { background: rgba(34,197,94,0.12); color: var(--green); }
+    .pill-rejected { background: rgba(239,68,68,0.12); color: var(--red); }
+    .pill-dropped  { background: rgba(245,158,11,0.1); color: var(--yellow); }
+    .pill-error    { background: rgba(239,68,68,0.1);  color: #fca5a5; }
+
+    td.mono { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--text-dim); }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px;
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    /* ── Spinner ──────────────────────────────────────────────────────── */
+    .spinner {
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.2);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Responsive ───────────────────────────────────────────────────── */
+    @media (max-width: 600px) {
+      .field-row { grid-template-columns: 1fr; }
+      .pipeline-steps { gap: 0; }
+      .step-line { width: 12px; }
+      .step-label { display: none; }
+      .action-row .btn { min-width: 80px; }
+    }
+  </style>
+</head>
+
+<body>
+<div class="wrapper">
+
+  <!-- ── Header ──────────────────────────────────────────────────────── -->
+  <header>
+    <div class="logo-badge"><span class="logo-dot"></span> AI Outreach Agent</div>
+    <h1>Internship Outreach,<br>on autopilot.</h1>
+    <p class="subtitle">Paste a company URL. Watch the AI scrape, match, write, and evaluate a cold email, then approve or reject it in one click.</p>
+  </header>
+
+  <!-- ── Run card ────────────────────────────────────────────────────── -->
+  <div class="card" id="main-card">
+
+    <!-- Pipeline steps -->
+    <div class="pipeline-steps" id="pipeline-steps" style="display:none">
+      <div class="step" id="step-scrape"><div class="step-dot">1</div><span class="step-label">Scrape</span></div>
+      <div class="step-line"></div>
+      <div class="step" id="step-match"><div class="step-dot">2</div><span class="step-label">Match</span></div>
+      <div class="step-line"></div>
+      <div class="step" id="step-generate"><div class="step-dot">3</div><span class="step-label">Generate</span></div>
+      <div class="step-line"></div>
+      <div class="step" id="step-evaluate"><div class="step-dot">4</div><span class="step-label">Evaluate</span></div>
+      <div class="step-line"></div>
+      <div class="step" id="step-review"><div class="step-dot">5</div><span class="step-label">Review</span></div>
+      <div class="step-line"></div>
+      <div class="step" id="step-persist"><div class="step-dot">6</div><span class="step-label">Log</span></div>
+    </div>
+
+    <!-- Input form -->
+    <form id="run-form" autocomplete="off">
+      <div class="field full">
+        <label for="company_url">Company URL</label>
+        <input id="company_url" type="url" placeholder="https://scale.com/" required />
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label for="company_name">Company Name</label>
+          <input id="company_name" type="text" placeholder="Scale AI" />
+        </div>
+        <div class="field">
+          <label for="contact_email">Contact Email (optional)</label>
+          <input id="contact_email" type="email" placeholder="[EMAIL_ADDRESS]" />
+        </div>
+      </div>
+      <div class="field full" style="margin-top:4px; margin-bottom:8px">
+        <label for="resume_file">Upload Resume (PDF) <span style="font-weight: 400; text-transform: none; color: var(--text-muted);">(Optional — uses my default resume if blank)</span></label>
+        <input id="resume_file" type="file" accept=".pdf" style="padding: 8px 14px; background: var(--surface2); border: 1px dashed var(--border); border-radius: var(--radius-sm); color: var(--text-dim); cursor: pointer;" />
+      </div>
+      <button class="btn btn-primary" type="submit" id="run-btn">
+        <span id="run-btn-text">🚀 Run Pipeline</span>
+      </button>
+    </form>
+
+    <!-- Log console -->
+    <div id="log-panel">
+      <div class="card-header" style="padding:14px 24px">
+        <span class="card-icon">⚡</span>
+        <span class="card-title">Live Pipeline Log</span>
+        <span id="log-status-badge" style="margin-left:auto;font-size:11px;color:var(--text-dim)"></span>
+      </div>
+      <div id="log-output"></div>
+    </div>
+
+    <!-- Human review panel -->
+    <div id="review-panel">
+      <div class="review-header">
+        <div>
+          <div style="font-size:11px;color:var(--accent);font-weight:600;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">⏸ Human Review Required</div>
+          <div class="review-title" id="review-company">—</div>
+        </div>
+        <div class="review-badges">
+          <div class="badge badge-blue" id="review-match">Match: —</div>
+          <div class="badge badge-green" id="review-quality">Quality: —</div>
+        </div>
+      </div>
+
+      <div id="review-warning" class="warning-box" style="display:none"></div>
+
+      <div class="email-card">
+        <div class="email-subject">Subject</div>
+        <div class="email-subject-text" id="review-subject"></div>
+        <div class="email-body" id="review-body"></div>
+        <div class="key-hook" id="review-hook" style="display:none"><strong>Key hook:</strong> <span id="review-hook-text"></span></div>
+      </div>
+
+      <div class="action-row">
+        <button class="btn btn-green" id="btn-send" onclick="handleDecision('send')">✅ Send</button>
+        <button class="btn btn-yellow" id="btn-edit" onclick="toggleEdit()">✏️ Edit</button>
+        <button class="btn btn-red"   id="btn-reject" onclick="toggleReject()">✗ Reject</button>
+      </div>
+
+      <div id="edit-area">
+        <textarea id="edit-body" placeholder="Paste or type the edited email body..."></textarea>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button class="btn btn-green" onclick="handleDecision('edit')" style="flex:1">Confirm Edit &amp; Approve</button>
+          <button class="btn" onclick="toggleEdit()" style="background:var(--surface2);color:var(--text-dim);border:1px solid var(--border)">Cancel</button>
+        </div>
+      </div>
+
+      <div id="reject-area">
+        <input id="reject-reason" type="text" placeholder="Reason for rejection (optional)" />
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-red" onclick="handleDecision('reject')" style="flex:1">Confirm Reject</button>
+          <button class="btn" onclick="toggleReject()" style="background:var(--surface2);color:var(--text-dim);border:1px solid var(--border)">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Result banner -->
+    <div id="result-banner"></div>
+
+  </div><!-- end .card -->
+
+  <!-- ── History ──────────────────────────────────────────────────────── -->
+  <div id="history-section">
+    <div class="section-title" style="margin-bottom: 4px;">📋 Outreach History</div>
+    <div style="margin-bottom: 16px; font-size: 13px;">
+      <a href="https://docs.google.com/spreadsheets/d/18naENY2g9FhyGKTgM9GFNW8ztIOM71OmIq4TN2_iyYw/edit?usp=sharing" target="_blank" style="color: var(--accent); text-decoration: none; font-weight: 500; display: inline-flex; align-items: center; gap: 4px;">
+        📊 View Live Google Sheet Log <span style="font-size: 14px;">↗</span>
+      </a>
+    </div>
+    <div class="table-wrap">
+      <table id="history-table">
+        <thead>
+          <tr>
+            <th>Company</th>
+            <th>Status</th>
+            <th>Match</th>
+            <th>Quality</th>
+            <th>Subject</th>
+            <th>Date</th>
+          </tr>
+        </thead>
+        <tbody id="history-body">
+          <tr><td colspan="6" class="empty-state">No history yet. Run your first pipeline above.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div><!-- end .wrapper -->
+
+<script>
+  /* ── State ──────────────────────────────────────────────────────────── */
+  let currentRunId = null;
+
+  /* ── Pipeline step tracking ─────────────────────────────────────────── */
+  const STEP_KEYWORDS = {
+    'step-scrape':   ['[SCRAPER]'],
+    'step-match':    ['[MATCHER]'],
+    'step-generate': ['[GENERATOR]'],
+    'step-evaluate': ['[EVALUATOR]'],
+    'step-review':   ['REVIEW_READY', 'human decision', 'Waiting for human'],
+    'step-persist':  ['[PERSIST]'],
+  };
+
+  function activateStep(stepId) {
+    // Mark previous steps done
+    const order = ['step-scrape','step-match','step-generate','step-evaluate','step-review','step-persist'];
+    const idx = order.indexOf(stepId);
+    order.forEach((id, i) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.remove('active', 'done');
+      if (i < idx)  el.classList.add('done');
+      if (i === idx) el.classList.add('active');
+    });
+  }
+
+  function markAllDone() {
+    ['step-scrape','step-match','step-generate','step-evaluate','step-review','step-persist'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.classList.remove('active'); el.classList.add('done'); }
+    });
+  }
+
+  function detectStep(line) {
+    for (const [stepId, kws] of Object.entries(STEP_KEYWORDS)) {
+      if (kws.some(kw => line.includes(kw))) { activateStep(stepId); break; }
+    }
+  }
+
+  /* ── Log console ─────────────────────────────────────────────────────── */
+  function appendLog(text, cls = '') {
+    const el = document.getElementById('log-output');
+    const div = document.createElement('div');
+    div.className = 'log-line ' + cls;
+    div.textContent = text;
+    el.appendChild(div);
+    el.scrollTop = el.scrollHeight;
+    detectStep(text);
+  }
+
+  function classifyLine(line) {
+    if (line.includes('[SCRAPER]'))   return 'scraper';
+    if (line.includes('[MATCHER]'))   return 'matcher';
+    if (line.includes('[GENERATOR]')) return 'generator';
+    if (line.includes('[EVALUATOR]')) return 'evaluator';
+    if (line.includes('[PERSIST]'))   return 'persist';
+    if (line.includes('[WEB]'))       return 'web';
+    if (line.toLowerCase().includes('error') || line.includes('❌')) return 'error';
+    return '';
+  }
+
+  /* ── Run form submit ─────────────────────────────────────────────────── */
+  document.getElementById('run-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    const url   = document.getElementById('company_url').value.trim();
+    const name  = document.getElementById('company_name').value.trim() || 'Unknown';
+    const email = document.getElementById('contact_email').value.trim();
+    const fileInput = document.getElementById('resume_file');
+
+    // Reset UI
+    document.getElementById('log-output').innerHTML = '';
+    document.getElementById('review-panel').style.display = 'none';
+    document.getElementById('result-banner').style.display = 'none';
+    document.getElementById('result-banner').className = '';
+    document.getElementById('edit-area').style.display = 'none';
+    document.getElementById('reject-area').style.display = 'none';
+    document.getElementById('log-panel').style.display = 'block';
+    document.getElementById('pipeline-steps').style.display = 'flex';
+
+    const btn = document.getElementById('run-btn');
+    const btnText = document.getElementById('run-btn-text');
+    btn.disabled = true;
+    btnText.innerHTML = '<span class="spinner"></span> Running…';
+
+    // Start run
+    try {
+      const formData = new FormData();
+      formData.append('company_url', url);
+      formData.append('company_name', name);
+      formData.append('contact_email', email);
+      if (fileInput.files.length > 0) {
+        formData.append('resume_file', fileInput.files[0]);
+      }
+
+      const res = await fetch('/api/run', {
+        method: 'POST',
+        body: formData,
+      });
+      if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+      const data = await res.json();
+      currentRunId = data.run_id;
+      startStream(currentRunId);
+    } catch (err) {
+      appendLog('❌ Failed to start: ' + err.message, 'error');
+      btn.disabled = false;
+      btnText.textContent = '🚀 Run Pipeline';
+    }
+  });
+
+  /* ── SSE streaming ───────────────────────────────────────────────────── */
+  function startStream(runId) {
+    const es = new EventSource(`/api/stream/${runId}`);
+
+    es.addEventListener('log', (e) => {
+      appendLog(e.data, classifyLine(e.data));
+      document.getElementById('log-status-badge').textContent = 'running…';
+    });
+
+    es.addEventListener('review_ready', (e) => {
+      const payload = JSON.parse(e.data);
+      showReviewPanel(payload);
+      activateStep('step-review');
+      document.getElementById('log-status-badge').textContent = '⏸ awaiting review';
+    });
+
+    es.addEventListener('done', (e) => {
+      const data = JSON.parse(e.data);
+      es.close();
+      showResult(data.status);
+      markAllDone();
+      document.getElementById('log-status-badge').textContent = data.status;
+      const btn = document.getElementById('run-btn');
+      btn.disabled = false;
+      document.getElementById('run-btn-text').textContent = '🚀 Run Pipeline';
+      loadHistory();
+    });
+
+    es.addEventListener('ping', () => {});
+
+    es.onerror = () => {
+      es.close();
+      appendLog('[WEB] Stream disconnected.', 'web');
+      document.getElementById('run-btn').disabled = false;
+      document.getElementById('run-btn-text').textContent = '🚀 Run Pipeline';
+    };
+  }
+
+  /* ── Review panel ────────────────────────────────────────────────────── */
+  function showReviewPanel(p) {
+    document.getElementById('review-company').textContent = p.company || '—';
+    document.getElementById('review-match').textContent   = `Match: ${p.match_score ?? '—'}/100`;
+    document.getElementById('review-quality').textContent = `Quality: ${p.quality_score ?? '—'}/100`;
+    document.getElementById('review-subject').textContent = p.subject || '';
+    document.getElementById('review-body').textContent    = p.body    || '';
+
+    const qualityScore = p.quality_score ?? 0;
+    const qualityBadge = document.getElementById('review-quality');
+    qualityBadge.className = 'badge ' + (qualityScore >= 75 ? 'badge-green' : qualityScore >= 50 ? 'badge-yellow' : 'badge-red');
+
+    const hookEl = document.getElementById('review-hook');
+    if (p.key_hook) {
+      document.getElementById('review-hook-text').textContent = p.key_hook;
+      hookEl.style.display = 'block';
+    } else {
+      hookEl.style.display = 'none';
+    }
+
+    const warnEl = document.getElementById('review-warning');
+    if (p.warning_flag || (p.hallucinations && p.hallucinations.length)) {
+      let msg = '';
+      if (p.warning_flag) msg += '⚠️ Hit max retries — email may still have issues. ';
+      if (p.hallucinations && p.hallucinations.length) msg += '🔴 Possible hallucinations: ' + p.hallucinations.join(', ');
+      warnEl.textContent = msg.trim();
+      warnEl.style.display = 'block';
+    } else {
+      warnEl.style.display = 'none';
+    }
+
+    // Pre-fill edit box
+    document.getElementById('edit-body').value = p.body || '';
+
+    document.getElementById('review-panel').style.display = 'block';
+    document.getElementById('review-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function toggleEdit() {
+    const ea = document.getElementById('edit-area');
+    const ra = document.getElementById('reject-area');
+    ra.style.display = 'none';
+    ea.style.display = ea.style.display === 'none' || !ea.style.display ? 'block' : 'none';
+    if (ea.style.display === 'block') document.getElementById('edit-body').focus();
+  }
+
+  function toggleReject() {
+    const ra = document.getElementById('reject-area');
+    const ea = document.getElementById('edit-area');
+    ea.style.display = 'none';
+    const next = ra.style.display === 'none' || !ra.style.display ? 'flex' : 'none';
+    ra.style.display = next;
+    if (next === 'flex') document.getElementById('reject-reason').focus();
+  }
+
+  async function handleDecision(type) {
+    if (!currentRunId) return;
+    let decision = '';
+    if (type === 'send') {
+      decision = 'send';
+    } else if (type === 'edit') {
+      const body = document.getElementById('edit-body').value.trim();
+      if (!body) { alert('Please enter the edited email body.'); return; }
+      decision = 'edit:' + body;
+    } else if (type === 'reject') {
+      const reason = document.getElementById('reject-reason').value.trim() || 'rejected by user';
+      decision = 'reject:' + reason;
+    }
+
+    // Disable all action buttons
+    ['btn-send','btn-edit','btn-reject'].forEach(id => {
+      document.getElementById(id).disabled = true;
+    });
+
+    try {
+      await fetch(`/api/decide/${currentRunId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision }),
+      });
+      document.getElementById('review-panel').style.display = 'none';
+      activateStep('step-persist');
+      appendLog(`[WEB] Decision submitted: ${type}`, 'web');
+    } catch (err) {
+      appendLog('❌ Failed to submit decision: ' + err.message, 'error');
+      ['btn-send','btn-edit','btn-reject'].forEach(id => {
+        document.getElementById(id).disabled = false;
+      });
+    }
+  }
+
+  /* ── Result banner ───────────────────────────────────────────────────── */
+  function showResult(status) {
+    const banner = document.getElementById('result-banner');
+    const icons = { approved: '✅', rejected: '✗', dropped: '⤵', error: '❌' };
+    const msgs  = {
+      approved: 'Email approved and logged!',
+      rejected: 'Email rejected and logged.',
+      dropped:  'Company dropped — match score too low.',
+      error:    'Pipeline encountered an error.',
+    };
+    banner.textContent = `${icons[status] || '•'} ${msgs[status] || status}`;
+    banner.className   = `result-${status}`;
+    banner.style.display = 'block';
+  }
+
+  /* ── History table ───────────────────────────────────────────────────── */
+  async function loadHistory() {
+    try {
+      const rows = await fetch('/api/history').then(r => r.json());
+      const tbody = document.getElementById('history-body');
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty-state">No history yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(r => {
+        const pill = `<span class="status-pill pill-${r.status}">${r.status || '—'}</span>`;
+        const date = r.timestamp ? r.timestamp.slice(0, 16).replace('T', ' ') : '—';
+        const subj = (r.email_subject || '—').slice(0, 50);
+        return `<tr>
+          <td><strong>${r.company_name || '—'}</strong><br><span style="font-size:11px;color:var(--text-dim)">${r.contact_email || ''}</span></td>
+          <td>${pill}</td>
+          <td class="mono">${r.match_score ?? '—'}</td>
+          <td class="mono">${r.quality_score ?? '—'}</td>
+          <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.email_subject || ''}">${subj}</td>
+          <td class="mono">${date}</td>
+        </tr>`;
+      }).join('');
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ── Init ────────────────────────────────────────────────────────────── */
+  loadHistory();
+</script>
+</body>
+</html>
